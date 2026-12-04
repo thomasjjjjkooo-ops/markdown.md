@@ -23,12 +23,22 @@ final class markdown_mdUITests: XCTestCase {
     }
 
     @MainActor
-    func testExample() throws {
-        // UI tests must launch the application that they test.
+    func testEditorWorkspaceIsAccessible() throws {
         let app = XCUIApplication()
         app.launch()
 
-        // Use XCTAssert and related functions to verify your tests produce the correct results.
+        XCTAssertTrue(
+            app.otherElements["markdown.toolbar"].waitForExistence(timeout: 8),
+            "The editor toolbar should be visible after launch."
+        )
+        XCTAssertTrue(
+            app.textViews["markdown.editor"].waitForExistence(timeout: 4),
+            "The Markdown text editor should expose an accessibility identifier."
+        )
+        XCTAssertTrue(
+            app.otherElements["markdown.status"].exists,
+            "The document status bar should be available to assistive technology."
+        )
     }
 
     @MainActor

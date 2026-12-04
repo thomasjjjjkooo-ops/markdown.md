@@ -1,0 +1,33 @@
+# macOS
+.DS_Store
+
+# Xcode
+DerivedData/
+build/
+*.xcarchive
+*.xcuserstate
+*.xccheckout
+*.moved-aside
+xcuserdata/
+*.xcscmblueprint
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved.bak
+
+# Local tooling and generated artifacts
+hatch-pet-runs/
+*.log
+*.tmp
+*.swp
+
+# Signing and local secrets
+*.p12
+*.mobileprovision
+*.provisionprofile
+.env
+.env.*
+
+# Standalone Web version repository
+web/
