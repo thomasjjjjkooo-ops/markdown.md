@@ -463,6 +463,7 @@ struct EditorCommandActions {
     let exportPDF: () -> Void
     let printDocument: () -> Void
     let copyHTML: () -> Void
+    let importTxt: () -> Void
 }
 
 private struct EditorCommandActionsKey: FocusedValueKey {

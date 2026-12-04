@@ -13,8 +13,14 @@ struct MarkdownDocument: FileDocument {
     static var readableContentTypes: [UTType] { [.markdownText] }
     static var writableContentTypes: [UTType] { [.markdownText] }
 
-    init(text: String = AppText.newDocumentDefaultText(language: AppSettings.currentLanguage)) {
-        self.text = text
+    init(text: String? = nil) {
+        if let text {
+            self.text = text
+        } else if let pending = PendingNewDocumentStore.dequeue() {
+            self.text = pending
+        } else {
+            self.text = AppText.newDocumentDefaultText(language: AppSettings.currentLanguage)
+        }
     }
 
     init(configuration: ReadConfiguration) throws {

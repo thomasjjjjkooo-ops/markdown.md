@@ -1078,6 +1078,17 @@ private struct MarkdownEditorCommands: Commands {
             }
         }
 
+        CommandGroup(after: .newItem) {
+            Button(appLanguage == AppLanguage.english ? "Import TXT to Markdown…" : "从 TXT 转换并打开…") {
+                if let actions {
+                    actions.importTxt()
+                } else {
+                    TxtImportService.pickAndImportStandalone()
+                }
+            }
+            .keyboardShortcut("i", modifiers: [.command, .shift])
+        }
+
         CommandGroup(after: .importExport) {
             Button(appLanguage == AppLanguage.english ? "Export HTML…" : "导出 HTML…") {
                 actions?.exportHTML()

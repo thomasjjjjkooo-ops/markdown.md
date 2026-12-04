@@ -71,6 +71,7 @@ struct ContentView: View {
     @State private var showsTableEditor = false
     @State private var geminiAssistantRequest: GeminiAssistantRequest?
     @State private var commandPaletteMode: CommandPaletteMode?
+    @State private var txtImportDraft: TxtImportDraft?
 
     private var appearancePreferences: AppAppearancePreferences {
         AppAppearancePreferences(
@@ -121,6 +122,7 @@ struct ContentView: View {
                     showsTableEditor: $showsTableEditor,
                     geminiAssistantRequest: $geminiAssistantRequest,
                     commandPaletteMode: $commandPaletteMode,
+                    txtImportDraft: $txtImportDraft,
                     baseURL: fileURL?.deletingLastPathComponent(),
                     fileURL: fileURL,
                     preferences: appearancePreferences,
@@ -200,6 +202,11 @@ struct ContentView: View {
                     markdown: document.text,
                     preferences: appearancePreferences
                 )
+            },
+            importTxt: {
+                if let draft = TxtImportService.pickTxtFile(initialDirectory: fileURL?.deletingLastPathComponent()) {
+                    txtImportDraft = draft
+                }
             }
         )
     }
@@ -215,6 +222,7 @@ private struct SimpleEditorWorkspaceView: View {
     @Binding var showsTableEditor: Bool
     @Binding var geminiAssistantRequest: GeminiAssistantRequest?
     @Binding var commandPaletteMode: CommandPaletteMode?
+    @Binding var txtImportDraft: TxtImportDraft?
 
     let baseURL: URL?
     let fileURL: URL?
@@ -254,6 +262,11 @@ private struct SimpleEditorWorkspaceView: View {
                         onShowCommandPalette: { commandPaletteMode = .commands },
                         onShowTableEditor: { showsTableEditor = true },
                         onShowGeminiAssistant: { geminiAssistantRequest = GeminiAssistantRequest() },
+                        onImportTxt: {
+                            if let draft = TxtImportService.pickTxtFile(initialDirectory: baseURL) {
+                                txtImportDraft = draft
+                            }
+                        },
                         onFrontMatter: { showsFrontMatter = true },
                         onExportHTML: {
                             MarkdownExportService.exportHTML(
@@ -310,6 +323,11 @@ private struct SimpleEditorWorkspaceView: View {
                             onChooseTemplate: { template in
                                 text = template.content(language: language)
                                 showsWelcome = false
+                            },
+                            onImportTxt: {
+                                if let draft = TxtImportService.pickTxtFile(initialDirectory: baseURL) {
+                                    txtImportDraft = draft
+                                }
                             },
                             onDismiss: { showsWelcome = false }
                         )
@@ -378,6 +396,9 @@ private struct SimpleEditorWorkspaceView: View {
                 }
             )
         }
+        .sheet(item: $txtImportDraft) { draft in
+            TxtImportSheet(draft: draft)
+        }
     }
 
     private func openRelativeWikiLink(_ target: String) {
@@ -415,6 +436,23 @@ private struct SimpleEditorWorkspaceView: View {
                 }
             ))
         }
+
+        items.append(CommandPaletteItem(
+            id: "file-import-txt",
+            title: language == AppLanguage.english ? "Import TXT to Markdown…" : "从 TXT 转换并打开…",
+            subtitle: language == AppLanguage.english
+                ? "Convert a plain text (.txt) file offline and open as Markdown"
+                : "纯离线将 .txt 转换为 Markdown 文档并打开",
+            category: .file,
+            systemImage: "doc.badge.arrow.up",
+            shortcut: "⇧⌘I",
+            keywords: "txt text import convert markdown 文本 导入 转换",
+            action: {
+                if let draft = TxtImportService.pickTxtFile(initialDirectory: baseURL) {
+                    txtImportDraft = draft
+                }
+            }
+        ))
 
         items.append(CommandPaletteItem(
             id: "ai-gemini-assistant",
@@ -631,6 +669,7 @@ private struct EditorCompactToolbar: View {
     let onShowCommandPalette: () -> Void
     let onShowTableEditor: () -> Void
     let onShowGeminiAssistant: () -> Void
+    let onImportTxt: () -> Void
     let onFrontMatter: () -> Void
     let onExportHTML: () -> Void
     let onExportPDF: () -> Void
@@ -670,6 +709,11 @@ private struct EditorCompactToolbar: View {
                 Label("Gemini", systemImage: "sparkles")
             }
             .help(language == AppLanguage.english ? "Gemini AI Assistant (⇧⌘G)" : "Gemini AI 助手 (⇧⌘G)")
+
+            Button(action: onImportTxt) {
+                Label(language == AppLanguage.english ? "Import TXT" : "导入 TXT", systemImage: "doc.badge.arrow.up")
+            }
+            .help(language == AppLanguage.english ? "Convert TXT to Markdown (⇧⌘I)" : "从 TXT 转换并打开 (⇧⌘I)")
 
             Spacer()
 
@@ -727,6 +771,7 @@ private struct EditorCompactToolbar: View {
 
 private struct MarkdownWelcomeCard: View {
     let onChooseTemplate: (MarkdownDocumentTemplate) -> Void
+    let onImportTxt: () -> Void
     let onDismiss: () -> Void
 
     @AppStorage(AppSettings.Keys.appLanguage)
@@ -752,10 +797,17 @@ private struct MarkdownWelcomeCard: View {
                     }
                 }
             }
-            Button(language == AppLanguage.english ? "Blank document" : "空白文档") {
-                onDismiss()
+            HStack(spacing: 16) {
+                Button(language == AppLanguage.english ? "Import TXT…" : "从 TXT 转换…") {
+                    onImportTxt()
+                }
+                .buttonStyle(.bordered)
+
+                Button(language == AppLanguage.english ? "Blank document" : "空白文档") {
+                    onDismiss()
+                }
+                .buttonStyle(.link)
             }
-            .buttonStyle(.link)
         }
         .padding(28)
         .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 18))

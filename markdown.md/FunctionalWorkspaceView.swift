@@ -46,6 +46,7 @@ struct FunctionalWorkspaceView: View {
     @State private var showsTableEditor = false
     @State private var geminiAssistantRequest: GeminiAssistantRequest?
     @State private var commandPaletteMode: CommandPaletteMode?
+    @State private var txtImportDraft: TxtImportDraft?
     @AppStorage(AppSettings.Keys.appLanguage)
     private var appLanguage = AppSettings.defaultAppLanguage
     @AppStorage(AppSettings.Keys.editorPaneMode)
@@ -86,6 +87,7 @@ struct FunctionalWorkspaceView: View {
                             onDelete: deleteFile,
                             onCreateDocument: { template in createDocument(template, in: nil) },
                             onCreateDocumentInFolder: { folderURL in createDocument(.blank, in: folderURL) },
+                            onImportTxt: { startTxtImport() },
                             onMoveFile: moveFile,
                             onChooseFolder: chooseFolder,
                             onRefresh: refreshFiles,
@@ -222,6 +224,29 @@ struct FunctionalWorkspaceView: View {
                 }
             )
         }
+        .sheet(item: $txtImportDraft) { draft in
+            TxtImportSheet(
+                draft: draft,
+                workspaceDirectoryURL: fileController.workspaceDirectoryURL,
+                onSaveToWorkspace: { filename, markdown in
+                    fileController.importMarkdownDocument(
+                        suggestedFilename: filename,
+                        content: markdown,
+                        currentText: editorText
+                    ) { loadedText in
+                        editorText = loadedText
+                    }
+                },
+                onSavedExternalURL: { savedURL in
+                    fileController.openFileIfInsideWorkspace(
+                        savedURL,
+                        currentText: editorText
+                    ) { loadedText in
+                        editorText = loadedText
+                    }
+                }
+            )
+        }
         .focusedValue(\.editorCommandActions, commandActions)
         .background {
             SaveShortcutHandler {
@@ -309,6 +334,13 @@ struct FunctionalWorkspaceView: View {
         fileController.chooseWorkspaceFolder(currentText: editorText)
     }
 
+    private func startTxtImport() {
+        let initialDir = fileController.workspaceDirectoryURL ?? activeBaseURL
+        if let draft = TxtImportService.pickTxtFile(initialDirectory: initialDir) {
+            txtImportDraft = draft
+        }
+    }
+
     @discardableResult
     private func saveActiveDocument() -> Bool {
         guard let activeURL = fileController.activeURL else {
@@ -367,6 +399,19 @@ struct FunctionalWorkspaceView: View {
                 }
             ))
         }
+
+        items.append(CommandPaletteItem(
+            id: "file-import-txt",
+            title: appLanguage == AppLanguage.english ? "Import TXT to Markdown…" : "从 TXT 转换并打开…",
+            subtitle: appLanguage == AppLanguage.english
+                ? "Convert a plain text (.txt) file offline and open as Markdown"
+                : "纯离线将 .txt 转换为 Markdown 文档并打开",
+            category: .file,
+            systemImage: "doc.badge.arrow.up",
+            shortcut: "⇧⌘I",
+            keywords: "txt text import convert markdown 文本 导入 转换",
+            action: { startTxtImport() }
+        ))
 
         items.append(CommandPaletteItem(
             id: "ai-gemini-assistant",
@@ -592,6 +637,9 @@ struct FunctionalWorkspaceView: View {
                     markdown: editorText,
                     preferences: preferences
                 )
+            },
+            importTxt: {
+                startTxtImport()
             }
         )
     }
@@ -1163,6 +1211,7 @@ private struct FileManagementSidebar: View {
     let onDelete: (WorkspaceFileItem) -> Void
     let onCreateDocument: (MarkdownDocumentTemplate) -> Void
     let onCreateDocumentInFolder: (URL) -> Void
+    let onImportTxt: () -> Void
     let onMoveFile: (String, URL) -> Void
     let onChooseFolder: () -> Void
     let onRefresh: () -> Void
@@ -1192,6 +1241,12 @@ private struct FileManagementSidebar: View {
                         Button(template.title(language: appLanguage)) {
                             onCreateDocument(template)
                         }
+                    }
+
+                    Divider()
+
+                    Button(appLanguage == AppLanguage.english ? "Import TXT to Markdown…" : "从 TXT 转换并打开…") {
+                        onImportTxt()
                     }
                 } label: {
                     Image(systemName: "doc.badge.plus")
@@ -2170,6 +2225,96 @@ final class WorkspaceFileController: ObservableObject {
         } catch {
             lastError = AppText.cannotSave(newURL.lastPathComponent, language: AppSettings.currentLanguage)
         }
+    }
+
+    @discardableResult
+    func importMarkdownDocument(
+        suggestedFilename: String,
+        content: String,
+        currentText: String,
+        updateText: (String) -> Void
+    ) -> Bool {
+        guard let directoryURL = workspaceDirectoryURL else {
+            lastError = AppText.chooseFolderFirst(language: AppSettings.currentLanguage)
+            return false
+        }
+        recordActiveText(currentText)
+        flushAllAutosaves()
+
+        let normalizedName = TxtToMarkdownConverter.toMarkdownFilename(suggestedFilename)
+        let targetURL = uniqueMarkdownURL(named: normalizedName, in: directoryURL)
+
+        do {
+            try Data(content.utf8).write(to: targetURL, options: .atomic)
+            activeURL = targetURL
+            savedTexts[targetURL] = content
+            draftTexts[targetURL] = content
+            dirtyURLs.remove(targetURL)
+            unsavedNewURLs.remove(targetURL)
+            ensureOpenTab(targetURL)
+            updateText(content)
+            addRecent(targetURL)
+            refreshFiles()
+            lastError = nil
+            return true
+        } catch {
+            lastError = AppText.cannotSave(targetURL.lastPathComponent, language: AppSettings.currentLanguage)
+            return false
+        }
+    }
+
+    @discardableResult
+    func openFileIfInsideWorkspace(
+        _ rawURL: URL,
+        currentText: String,
+        updateText: (String) -> Void
+    ) -> Bool {
+        guard let workspaceRoot = workspaceDirectoryURL?.standardizedFileURL else {
+            return false
+        }
+        let targetURL = rawURL.standardizedFileURL
+        let rootPath = workspaceRoot.path.hasSuffix("/") ? workspaceRoot.path : workspaceRoot.path + "/"
+        guard targetURL.path.hasPrefix(rootPath) else {
+            return false
+        }
+
+        recordActiveText(currentText)
+        flushAllAutosaves()
+
+        do {
+            let text = try readText(at: targetURL)
+            activeURL = targetURL
+            savedTexts[targetURL] = text
+            draftTexts[targetURL] = text
+            dirtyURLs.remove(targetURL)
+            unsavedNewURLs.remove(targetURL)
+            ensureOpenTab(targetURL)
+            updateText(text)
+            addRecent(targetURL)
+            refreshFiles()
+            lastError = nil
+            return true
+        } catch {
+            lastError = AppText.cannotOpen(targetURL.lastPathComponent, language: AppSettings.currentLanguage)
+            return false
+        }
+    }
+
+    private func uniqueMarkdownURL(named filename: String, in directoryURL: URL) -> URL {
+        let baseCandidate = directoryURL.appendingPathComponent(filename).standardizedFileURL
+        if !FileManager.default.fileExists(atPath: baseCandidate.path), !unsavedNewURLs.contains(baseCandidate) {
+            return baseCandidate
+        }
+        let stem = baseCandidate.deletingPathExtension().lastPathComponent
+        let ext = baseCandidate.pathExtension.isEmpty ? "md" : baseCandidate.pathExtension
+        for index in 2...999 {
+            let candidate = directoryURL.appendingPathComponent("\(stem) \(index).\(ext)").standardizedFileURL
+            if !FileManager.default.fileExists(atPath: candidate.path), !unsavedNewURLs.contains(candidate) {
+                return candidate
+            }
+        }
+        return directoryURL.appendingPathComponent("\(stem)-\(Int(Date().timeIntervalSince1970)).\(ext)")
+            .standardizedFileURL
     }
 
     func select(

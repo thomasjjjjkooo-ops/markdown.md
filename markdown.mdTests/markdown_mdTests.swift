@@ -919,4 +919,83 @@ struct markdown_mdTests {
         #expect(savedFiles.count == 1)
     }
 
+    @Test func normalizesTxtFilenamesAndDecodesMultibyteEncodings() throws {
+        #expect(TxtToMarkdownConverter.toMarkdownFilename("notes.txt") == "notes.md")
+        #expect(TxtToMarkdownConverter.toMarkdownFilename("report.v2.TXT") == "report.v2.md")
+        #expect(TxtToMarkdownConverter.toMarkdownFilename("draft.text") == "draft.md")
+        #expect(TxtToMarkdownConverter.toMarkdownFilename("README.markdown") == "README.markdown")
+        #expect(TxtToMarkdownConverter.toMarkdownFilename("untitled") == "untitled.md")
+        #expect(TxtToMarkdownConverter.toMarkdownFilename(".txt") == "Untitled.md")
+        #expect(TxtToMarkdownConverter.toMarkdownFilename("   ") == "Untitled.md")
+
+        let utf8Bom = Data([0xEF, 0xBB, 0xBF]) + Data("你好世界".utf8)
+        let decodedBom = try TxtToMarkdownConverter.decodeText(from: utf8Bom)
+        #expect(decodedBom.text == "你好世界")
+        #expect(decodedBom.encodingName == "UTF-8 (BOM)")
+
+        let gbEncoding = String.Encoding(
+            rawValue: CFStringConvertEncodingToNSStringEncoding(
+                CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)
+            )
+        )
+        let gbData = try #require("中文纯文本测试".data(using: gbEncoding))
+        let decodedGB = try TxtToMarkdownConverter.decodeText(from: gbData)
+        #expect(decodedGB.text == "中文纯文本测试")
+        #expect(decodedGB.encodingName == "GB18030")
+    }
+
+    @Test func convertsTxtToMarkdownOfflineInSmartAndPlainModes() {
+        let sample = """
+        项目周报\r\n\r\n第一章 背景说明\r\n1.1 核心进展\r\n• 完成离线转换器\r\n1）支持中文编码\r\n☐ 补充单元测试\r\n✅ 验证双端构建\r\n＞ 这是一段引用\r\n访问 https://example.com/docs，以及代码 `https://ignore.me`。\r\n--------\r\n```\r\n• 保持代码块内原样\r\n```\r\n
+        """
+
+        let smart = TxtToMarkdownConverter.convert(sample, mode: .smart)
+        #expect(smart.contains("# 项目周报"))
+        #expect(smart.contains("## 第一章 背景说明"))
+        #expect(smart.contains("### 1.1 核心进展"))
+        #expect(smart.contains("- 完成离线转换器"))
+        #expect(smart.contains("1. 支持中文编码"))
+        #expect(smart.contains("- [ ] 补充单元测试"))
+        #expect(smart.contains("- [x] 验证双端构建"))
+        #expect(smart.contains("> 这是一段引用"))
+        #expect(smart.contains("<https://example.com/docs>，以及代码 `https://ignore.me`。"))
+        #expect(smart.contains("\n---\n"))
+        #expect(smart.contains("• 保持代码块内原样"))
+
+        let plain = TxtToMarkdownConverter.convert("第一行\r\n第二行", mode: .plain)
+        #expect(plain == "第一行\n第二行\n")
+    }
+
+    @Test @MainActor func supportsPendingUntitledDocumentAndWorkspaceTxtImport() throws {
+        PendingNewDocumentStore.enqueue("# From TXT\n\nBody\n")
+        let doc = MarkdownDocument()
+        #expect(doc.text == "# From TXT\n\nBody\n")
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("markdown-md-txt-ws-\(UUID().uuidString)", isDirectory: true)
+            .standardizedFileURL
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let seedURL = tempDir.appendingPathComponent("Seed.md")
+        try "# Seed\n".write(to: seedURL, atomically: true, encoding: .utf8)
+
+        let controller = WorkspaceFileController()
+        _ = controller.configure(openedFileURL: seedURL, currentText: "# Seed\n")
+
+        var editorText = "# Seed\n"
+        let imported = controller.importMarkdownDocument(
+            suggestedFilename: "meeting.txt",
+            content: "# Meeting\n",
+            currentText: editorText
+        ) { loaded in
+            editorText = loaded
+        }
+
+        #expect(imported)
+        #expect(editorText == "# Meeting\n")
+        #expect(controller.activeURL?.lastPathComponent == "meeting.md")
+        #expect(FileManager.default.fileExists(atPath: tempDir.appendingPathComponent("meeting.md").path))
+    }
+
 }
