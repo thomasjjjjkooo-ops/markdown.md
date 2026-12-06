@@ -30,6 +30,7 @@ enum FunctionalWorkspaceLayout {
 
 struct FunctionalWorkspaceView: View {
     @Binding var documentText: String
+    @Binding var lastConfiguredFileURL: URL?
 
     let fileURL: URL?
     let baseURL: URL?
@@ -164,7 +165,7 @@ struct FunctionalWorkspaceView: View {
             minHeight: FunctionalWorkspaceLayout.minWindowHeight
         )
         .onAppear {
-            let initialText = fileController.configure(openedFileURL: fileURL, currentText: documentText)
+            let initialText = configureWorkspace(for: fileURL)
             editorText = initialText
             if fileController.activeURL == fileURL?.standardizedFileURL, documentText != initialText {
                 documentText = initialText
@@ -172,8 +173,7 @@ struct FunctionalWorkspaceView: View {
             isConfigured = true
         }
         .onChange(of: fileURL) { _, newValue in
-            let configuredText = fileController.configure(openedFileURL: newValue, currentText: documentText)
-            editorText = configuredText
+            editorText = configureWorkspace(for: newValue)
         }
         .onChange(of: editorText) { _, newText in
             guard isConfigured else { return }
@@ -258,6 +258,17 @@ struct FunctionalWorkspaceView: View {
 
     private var activeBaseURL: URL? {
         fileController.activeURL?.deletingLastPathComponent() ?? baseURL
+    }
+
+    private func configureWorkspace(for url: URL?) -> String {
+        let fileURL = url?.standardizedFileURL
+        let text = fileController.configure(
+            openedFileURL: fileURL,
+            currentText: documentText,
+            restoreRecoveryDraft: fileURL != lastConfiguredFileURL
+        )
+        lastConfiguredFileURL = fileURL
+        return text
     }
 
     private func selectFile(_ item: WorkspaceFileItem) {
@@ -798,10 +809,7 @@ private struct FunctionalFormattingRibbon: View {
                 .pickerStyle(.segmented)
                 .frame(width: 132)
 
-                Label(AppText.text(.functionalModeBadge, language: appLanguage), systemImage: "sparkles")
-                    .font(.system(size: isExpanded ? 13 : 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .labelStyle(.titleAndIcon)
+                InterfaceStyleSwitchButton()
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -1800,7 +1808,7 @@ final class WorkspaceFileController: ObservableObject {
     }
 
     @discardableResult
-    func configure(openedFileURL: URL?, currentText: String) -> String {
+    func configure(openedFileURL: URL?, currentText: String, restoreRecoveryDraft: Bool = true) -> String {
         let standardizedURL = openedFileURL?.standardizedFileURL
         guard self.openedFileURL != standardizedURL || activeURL == nil else {
             return draftTexts[activeURL ?? standardizedURL ?? URL(fileURLWithPath: "/")] ?? currentText
@@ -1812,15 +1820,22 @@ final class WorkspaceFileController: ObservableObject {
 
         if let standardizedURL {
             workspaceDirectoryURL = standardizedURL.deletingLastPathComponent()
-            savedTexts[standardizedURL] = currentText
-            let recoveredText = loadRecoveryDraft(for: standardizedURL)?.text
-            let resolvedText = recoveredText.flatMap { $0 == currentText ? nil : $0 } ?? currentText
+            let savedText = (try? readText(at: standardizedURL)) ?? currentText
+            // An in-memory edit takes precedence over a draft from an earlier session.
+            let recoveredText = restoreRecoveryDraft && currentText == savedText
+                ? loadRecoveryDraft(for: standardizedURL)?.text
+                : nil
+            let resolvedText = recoveredText ?? currentText
+            savedTexts[standardizedURL] = savedText
             draftTexts[standardizedURL] = resolvedText
-            if resolvedText == currentText {
+            if resolvedText == savedText {
                 dirtyURLs.remove(standardizedURL)
                 removeRecoveryDraft(for: standardizedURL)
             } else {
                 dirtyURLs.insert(standardizedURL)
+                if recoveredText == nil {
+                    scheduleRecoveryDraft(for: standardizedURL, text: resolvedText)
+                }
             }
             unsavedNewURLs.remove(standardizedURL)
             ensureOpenTab(standardizedURL)

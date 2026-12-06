@@ -42,6 +42,55 @@ final class markdown_mdUITests: XCTestCase {
     }
 
     @MainActor
+    func testSwitchesInterfaceStyleFromBothToolbars() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-appLanguage", "en", "-editorPaneMode", "split", "-ApplePersistenceIgnoreState", "YES"]
+        app.launch()
+        let newDocument = app.buttons["NewDocumentButton"]
+        if newDocument.waitForExistence(timeout: 2) {
+            newDocument.click()
+        } else {
+            app.typeKey("n", modifierFlags: .command)
+        }
+
+        let window = app.windows.firstMatch
+        let switchButtons = window.buttons.matching(identifier: "markdown.interfaceStyleSwitch")
+        let switchToFunctional = switchButtons.matching(NSPredicate(format: "label == %@", "Functional")).firstMatch
+        let switchToSimple = switchButtons.matching(NSPredicate(format: "label == %@", "Simple")).firstMatch
+        XCTAssertTrue(switchButtons.firstMatch.waitForExistence(timeout: 8))
+        let startedInFunctionalMode = switchToSimple.exists
+        if startedInFunctionalMode {
+            switchToSimple.click()
+        }
+        defer {
+            if startedInFunctionalMode, switchToFunctional.exists {
+                switchToFunctional.click()
+            } else if !startedInFunctionalMode, switchToSimple.exists {
+                switchToSimple.click()
+            }
+        }
+
+        let editor = window.textViews["markdown.editor"].firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 4))
+        editor.click()
+        editor.typeKey("a", modifierFlags: .command)
+        editor.typeText("Draft before switching")
+
+        XCTAssertTrue(switchToFunctional.waitForExistence(timeout: 4))
+        switchToFunctional.click()
+        XCTAssertTrue(switchToSimple.waitForExistence(timeout: 4))
+        XCTAssertEqual(editor.value as? String, "Draft before switching")
+
+        editor.click()
+        editor.typeKey("a", modifierFlags: .command)
+        editor.typeText("Draft after switching")
+
+        switchToSimple.click()
+        XCTAssertTrue(switchToFunctional.waitForExistence(timeout: 4))
+        XCTAssertEqual(editor.value as? String, "Draft after switching")
+    }
+
+    @MainActor
     func testLaunchPerformance() throws {
         // This measures how long it takes to launch your application.
         measure(metrics: [XCTApplicationLaunchMetric()]) {

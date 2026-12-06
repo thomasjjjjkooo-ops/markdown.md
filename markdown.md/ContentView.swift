@@ -72,6 +72,7 @@ struct ContentView: View {
     @State private var geminiAssistantRequest: GeminiAssistantRequest?
     @State private var commandPaletteMode: CommandPaletteMode?
     @State private var txtImportDraft: TxtImportDraft?
+    @State private var lastConfiguredWorkspaceFileURL: URL?
 
     private var appearancePreferences: AppAppearancePreferences {
         AppAppearancePreferences(
@@ -106,6 +107,7 @@ struct ContentView: View {
             if interfaceStyle == AppSettings.InterfaceStyle.functional {
                 FunctionalWorkspaceView(
                     documentText: $document.text,
+                    lastConfiguredFileURL: $lastConfiguredWorkspaceFileURL,
                     fileURL: fileURL,
                     baseURL: fileURL?.deletingLastPathComponent(),
                     preferences: appearancePreferences,
@@ -717,6 +719,8 @@ private struct EditorCompactToolbar: View {
 
             Spacer()
 
+            InterfaceStyleSwitchButton()
+
             Button {
                 scrollSyncEnabled.toggle()
             } label: {
@@ -765,7 +769,32 @@ private struct EditorCompactToolbar: View {
         .padding(.horizontal, 12)
         .frame(height: 42)
         .background(.bar)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("markdown.toolbar")
+    }
+}
+
+struct InterfaceStyleSwitchButton: View {
+    @AppStorage(AppSettings.Keys.interfaceStyle)
+    private var interfaceStyle = AppSettings.defaultInterfaceStyle
+    @AppStorage(AppSettings.Keys.appLanguage)
+    private var language = AppSettings.defaultAppLanguage
+
+    var body: some View {
+        let isFunctional = interfaceStyle == AppSettings.InterfaceStyle.functional
+        let title = AppText.text(isFunctional ? .simpleMode : .functionalMode, language: language)
+
+        Button {
+            interfaceStyle = isFunctional ? AppSettings.InterfaceStyle.simple : AppSettings.InterfaceStyle.functional
+        } label: {
+            Label(title, systemImage: isFunctional ? "rectangle.split.2x1" : "sidebar.left")
+        }
+        .labelStyle(.titleAndIcon)
+        .buttonStyle(.bordered)
+        .fixedSize()
+        .layoutPriority(1)
+        .help(title)
+        .accessibilityIdentifier("markdown.interfaceStyleSwitch")
     }
 }
 

@@ -159,6 +159,32 @@ struct markdown_mdTests {
         #expect(controller.hasUnsavedChanges(item))
     }
 
+    @Test @MainActor func keepsNewerDocumentTextWhenReturningToFunctionalMode() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("markdown-md-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let file = directory.appendingPathComponent("Switch modes.md")
+        let originalText = "# Original"
+        try originalText.write(to: file, atomically: true, encoding: .utf8)
+
+        let firstWorkspace = WorkspaceFileController()
+        firstWorkspace.configure(openedFileURL: file, currentText: originalText)
+        firstWorkspace.recordActiveText("# Functional edit")
+        firstWorkspace.flushAllAutosaves()
+        #expect(WorkspaceFileController().configure(openedFileURL: file, currentText: originalText) == "# Functional edit")
+
+        let simpleText = "# Newer simple edit"
+        try simpleText.write(to: file, atomically: true, encoding: .utf8)
+        let reopenedText = WorkspaceFileController().configure(
+            openedFileURL: file,
+            currentText: simpleText,
+            restoreRecoveryDraft: false
+        )
+        #expect(reopenedText == simpleText)
+    }
+
     @Test func rendersLatexDataForKaTeX() {
         let markdown = """
         Inline math $a^2 + b^2 = c^2$

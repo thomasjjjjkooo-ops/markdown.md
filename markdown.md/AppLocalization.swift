@@ -36,7 +36,6 @@ enum AppTextKey {
     case home
     case insert
     case view
-    case functionalModeBadge
     case headings
     case text
     case paragraph
@@ -180,7 +179,6 @@ enum AppText {
         case .home: return "主页"
         case .insert: return "插入"
         case .view: return "视图"
-        case .functionalModeBadge: return "功能模式"
         case .headings: return "标题"
         case .text: return "文字"
         case .paragraph: return "段落"
@@ -259,7 +257,6 @@ enum AppText {
         case .home: return "Home"
         case .insert: return "Insert"
         case .view: return "View"
-        case .functionalModeBadge: return "Functional Mode"
         case .headings: return "Headings"
         case .text: return "Text"
         case .paragraph: return "Paragraph"
