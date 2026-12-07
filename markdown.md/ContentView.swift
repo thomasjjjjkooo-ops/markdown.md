@@ -140,12 +140,18 @@ struct ContentView: View {
             }
         }
         .background(
-            DefaultWindowSizeApplier(
-                width: defaultWindowWidth,
-                height: defaultWindowHeight,
-                minWidth: Double(minimumWindowWidth),
-                minHeight: Double(minimumWindowHeight)
-            )
+            ZStack {
+                DefaultWindowSizeApplier(
+                    width: defaultWindowWidth,
+                    height: defaultWindowHeight,
+                    minWidth: Double(minimumWindowWidth),
+                    minHeight: Double(minimumWindowHeight)
+                )
+                DocumentSaveFilenameSynchronizer(
+                    documentText: document.text,
+                    fileURL: fileURL
+                )
+            }
         )
         .frame(
             minWidth: minimumWindowWidth,

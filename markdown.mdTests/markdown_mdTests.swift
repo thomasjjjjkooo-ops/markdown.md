@@ -1024,4 +1024,262 @@ struct markdown_mdTests {
         #expect(FileManager.default.fileExists(atPath: tempDir.appendingPathComponent("meeting.md").path))
     }
 
+    @Test func suggestsAndOptimizesFilenameFromOpeningHeading() {
+        // Basic opening headings (#, ##, ###, etc.)
+        #expect(
+            MarkdownFilenameUtilities.suggestedFilename(from: "### Coaching Overview & Date Note\n\nBody text")
+                == "Coaching Overview & Date Note.md"
+        )
+        #expect(
+            MarkdownFilenameUtilities.suggestedFilenameStem(from: "# C# 入门指南 ##")
+                == "C# 入门指南"
+        )
+
+        // Skips leading blank lines, UTF-8 BOM, and YAML front matter
+        let withFrontMatter = """
+        \u{FEFF}---
+        title: Ignored
+        ---
+
+        ## 2026/12/07 会议纪要：Q4 计划
+        """
+        #expect(
+            MarkdownFilenameUtilities.suggestedFilename(from: withFrontMatter)
+                == "2026-12-07 会议纪要：Q4 计划.md"
+        )
+
+        // Strips inline Markdown markup and sanitizes illegal characters
+        let formattedHeading = "# **Project Plan**: CI/CD [Pipeline](https://example.com) `v2` *Draft*? <tag>[^1]"
+        #expect(
+            MarkdownFilenameUtilities.suggestedFilenameStem(from: formattedHeading)
+                == "Project Plan - CI-CD Pipeline v2 Draft"
+        )
+
+        // Preserves snake_case identifiers and avoids duplicate .md extensions
+        #expect(
+            MarkdownFilenameUtilities.suggestedFilename(from: "## my_config_file.md")
+                == "my_config_file.md"
+        )
+        #expect(
+            MarkdownFilenameUtilities.suggestedFilenameStem(from: "# ...Hidden? *Name*")
+                == "Hidden Name"
+        )
+
+        // Truncates overly long headings cleanly at word boundaries
+        let longHeading = "# " + Array(repeating: "Architecture", count: 10).joined(separator: " ")
+        let truncated = MarkdownFilenameUtilities.suggestedFilenameStem(from: longHeading)
+        #expect(truncated != nil)
+        #expect((truncated?.count ?? 0) <= MarkdownFilenameUtilities.maxCharacterCount)
+        #expect(truncated?.hasSuffix("Architecture") == true)
+
+        // Does NOT pick a heading if the first non-empty content line is not a heading
+        #expect(
+            MarkdownFilenameUtilities.suggestedFilenameStem(from: "Intro paragraph\n\n# Later Heading")
+                == nil
+        )
+        #expect(MarkdownFilenameUtilities.suggestedFilenameStem(from: "# ###") == nil)
+        #expect(MarkdownFilenameUtilities.suggestedFilenameStem(from: "# CON") == nil)
+    }
+
+    @Test @MainActor func synchronizesUntitledNSDocumentDisplayNameAndExportFilename() throws {
+        let document = NSDocument()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        let controller = NSWindowController(window: window)
+        document.addWindowController(controller)
+        window.windowController = controller
+
+        let coordinator = DocumentSaveFilenameSynchronizer.Coordinator()
+        coordinator.update(
+            documentText: "### Coaching Overview & Date Note\n\nDetails",
+            fileURL: nil,
+            window: window
+        )
+        #expect(document.displayName == "Coaching Overview & Date Note")
+
+        // Removing the opening heading resets the untitled displayName back to AppKit default
+        coordinator.update(
+            documentText: "Plain text without heading",
+            fileURL: nil,
+            window: window
+        )
+        #expect(document.displayName != "Coaching Overview & Date Note")
+
+        // Saved documents must keep their disk filename rather than heading
+        let savedURL = URL(fileURLWithPath: "/tmp/ExistingFile.md")
+        document.fileURL = savedURL
+        coordinator.update(
+            documentText: "# Different Heading",
+            fileURL: savedURL,
+            window: window
+        )
+        #expect(document.displayName != "Different Heading")
+
+        // Export filename helper falls back to opening heading when unsaved
+        #expect(
+            MarkdownExportService.suggestedExportFilename(
+                suggestedURL: nil,
+                markdown: "### Coaching Overview & Date Note",
+                fileExtension: "pdf"
+            ) == "Coaching Overview & Date Note.pdf"
+        )
+        #expect(
+            MarkdownExportService.suggestedExportFilename(
+                suggestedURL: savedURL,
+                markdown: "### Coaching Overview & Date Note",
+                fileExtension: "html"
+            ) == "ExistingFile.html"
+        )
+        #expect(
+            MarkdownExportService.suggestedExportFilename(
+                suggestedURL: nil,
+                markdown: "Plain text",
+                fileExtension: "html"
+            ) == "Document.html"
+        )
+
+        #expect(DocumentSaveFilenameSynchronizer.Coordinator.isGenericUntitledFilename("Untitled.md"))
+        #expect(DocumentSaveFilenameSynchronizer.Coordinator.isGenericUntitledFilename("Untitled 2.md"))
+        #expect(DocumentSaveFilenameSynchronizer.Coordinator.isGenericUntitledFilename("未命名.md"))
+        #expect(!DocumentSaveFilenameSynchronizer.Coordinator.isGenericUntitledFilename("Custom Note.md"))
+    }
+
+    @Test @MainActor func registersUntitledWorkspaceDraftUsingOpeningHeading() throws {
+        let directoryURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("markdown-md-heading-draft-\(UUID().uuidString)")
+            .standardizedFileURL
+        try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directoryURL) }
+
+        let controller = WorkspaceFileController()
+        let didRegister = controller.registerUntitledDraftIfNeeded(
+            currentText: "## Coaching Overview & Date Note\n\nBody",
+            in: directoryURL
+        )
+        controller.refreshFiles()
+
+        #expect(didRegister)
+        #expect(controller.activeURL?.lastPathComponent == "Coaching Overview & Date Note.md")
+    }
+
+    @Test @MainActor func localizesMenuBarBidirectionallyBetweenChineseAndEnglish() {
+        let mainMenu = NSMenu()
+
+        // App menu
+        let appTop = NSMenuItem(title: "markdown.md", action: nil, keyEquivalent: "")
+        let appSub = NSMenu(title: "markdown.md")
+        appSub.addItem(NSMenuItem(title: "About markdown.md", action: nil, keyEquivalent: ""))
+        appSub.addItem(NSMenuItem(title: "Settings…", action: nil, keyEquivalent: ","))
+        let servicesItem = NSMenuItem(title: "Services", action: nil, keyEquivalent: "")
+        let servicesSub = NSMenu(title: "Services")
+        servicesSub.addItem(NSMenuItem(title: "Custom OS Service", action: nil, keyEquivalent: ""))
+        servicesItem.submenu = servicesSub
+        appSub.addItem(servicesItem)
+        appSub.addItem(NSMenuItem(title: "Hide markdown.md", action: nil, keyEquivalent: "h"))
+        appSub.addItem(NSMenuItem(title: "Quit markdown.md", action: nil, keyEquivalent: "q"))
+        appTop.submenu = appSub
+        mainMenu.addItem(appTop)
+
+        // File menu
+        let fileTop = NSMenuItem(title: "File", action: nil, keyEquivalent: "")
+        let fileSub = NSMenu(title: "File")
+        fileSub.addItem(NSMenuItem(title: "New", action: nil, keyEquivalent: "n"))
+        fileSub.addItem(NSMenuItem(title: "Open…", action: nil, keyEquivalent: "o"))
+        let recentItem = NSMenuItem(title: "Open Recent", action: nil, keyEquivalent: "")
+        let recentSub = NSMenu(title: "Open Recent")
+        recentSub.addItem(NSMenuItem(title: "Notes.md", action: nil, keyEquivalent: ""))
+        recentSub.addItem(NSMenuItem(title: "Clear Menu", action: nil, keyEquivalent: ""))
+        recentItem.submenu = recentSub
+        fileSub.addItem(recentItem)
+        fileSub.addItem(NSMenuItem(title: "Save", action: nil, keyEquivalent: "s"))
+        fileSub.addItem(NSMenuItem(title: "Duplicate", action: nil, keyEquivalent: "S"))
+        fileSub.addItem(NSMenuItem(title: "Rename…", action: nil, keyEquivalent: ""))
+        fileSub.addItem(NSMenuItem(title: "Move To…", action: nil, keyEquivalent: ""))
+        fileTop.submenu = fileSub
+        mainMenu.addItem(fileTop)
+
+        // Edit menu
+        let editTop = NSMenuItem(title: "Edit", action: nil, keyEquivalent: "")
+        let editSub = NSMenu(title: "Edit")
+        editSub.addItem(NSMenuItem(title: "Undo Typing", action: nil, keyEquivalent: "z"))
+        editSub.addItem(NSMenuItem(title: "Copy", action: nil, keyEquivalent: "c"))
+        editTop.submenu = editSub
+        mainMenu.addItem(editTop)
+
+        // View & Window & Help
+        let viewTop = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
+        let viewSub = NSMenu(title: "View")
+        viewSub.addItem(NSMenuItem(title: "Enter Full Screen", action: nil, keyEquivalent: ""))
+        viewTop.submenu = viewSub
+        mainMenu.addItem(viewTop)
+
+        let windowTop = NSMenuItem(title: "Window", action: nil, keyEquivalent: "")
+        let windowSub = NSMenu(title: "Window")
+        windowSub.addItem(NSMenuItem(title: "Minimize", action: nil, keyEquivalent: "m"))
+        windowTop.submenu = windowSub
+        mainMenu.addItem(windowTop)
+
+        let helpTop = NSMenuItem(title: "Help", action: nil, keyEquivalent: "")
+        let helpSub = NSMenu(title: "Help")
+        helpSub.addItem(NSMenuItem(title: "markdown.md Help", action: nil, keyEquivalent: "?"))
+        helpTop.submenu = helpSub
+        mainMenu.addItem(helpTop)
+
+        let localizer = MenuBarLocalizer.shared
+
+        // Switch to Chinese
+        localizer.localizeMenuBar(mainMenu, language: AppLanguage.chinese)
+        #expect(fileTop.title == "文件")
+        #expect(fileSub.title == "文件")
+        #expect(fileSub.items[0].title == "新建")
+        #expect(fileSub.items[1].title == "打开…")
+        #expect(recentItem.title == "打开最近使用的文件")
+        #expect(recentSub.items[0].title == "Notes.md")
+        #expect(recentSub.items[1].title == "清除菜单")
+        #expect(fileSub.items[3].title == "保存")
+        #expect(fileSub.items[4].title == "创建副本")
+        #expect(appSub.items[0].title == "关于 markdown.md")
+        #expect(appSub.items[1].title == "设置…")
+        #expect(servicesSub.items[0].title == "Custom OS Service")
+        #expect(editTop.title == "编辑")
+        #expect(editSub.items[0].title == "撤销键入")
+        #expect(editSub.items[1].title == "拷贝")
+        #expect(viewTop.title == "显示")
+        #expect(viewSub.items[0].title == "进入全屏幕")
+        #expect(windowTop.title == "窗口")
+        #expect(windowSub.items[0].title == "最小化")
+        #expect(helpTop.title == "帮助")
+        #expect(helpSub.items[0].title == "markdown.md 帮助")
+
+        // Round-trip back to English
+        localizer.localizeMenuBar(mainMenu, language: AppLanguage.english)
+        #expect(fileTop.title == "File")
+        #expect(fileSub.items[0].title == "New")
+        #expect(fileSub.items[1].title == "Open…")
+        #expect(recentItem.title == "Open Recent")
+        #expect(recentSub.items[0].title == "Notes.md")
+        #expect(recentSub.items[1].title == "Clear Menu")
+        #expect(fileSub.items[3].title == "Save")
+        #expect(fileSub.items[4].title == "Duplicate")
+        #expect(appSub.items[0].title == "About markdown.md")
+        #expect(appSub.items[1].title == "Settings…")
+        #expect(editTop.title == "Edit")
+        #expect(editSub.items[0].title == "Undo Typing")
+        #expect(viewTop.title == "View")
+        #expect(viewSub.items[0].title == "Enter Full Screen")
+        #expect(windowTop.title == "Window")
+        #expect(helpTop.title == "Help")
+        #expect(helpSub.items[0].title == "markdown.md Help")
+
+        // Also verify AppText menu keys in both languages
+        #expect(AppText.text(.menuImportTxt, language: AppLanguage.chinese) == "从 TXT 转换并打开…")
+        #expect(AppText.text(.menuImportTxt, language: AppLanguage.english) == "Import TXT to Markdown…")
+        #expect(AppText.text(.menuLanguage, language: AppLanguage.chinese) == "语言")
+        #expect(AppText.text(.menuLanguage, language: AppLanguage.english) == "Language")
+    }
+
 }

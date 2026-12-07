@@ -804,6 +804,10 @@ struct SettingsView: View {
             .padding(24)
         }
         .frame(width: 600, height: 760)
+        .onChange(of: appLanguage) { _, newLanguage in
+            AppLanguage.syncSystemPreference(newLanguage)
+            MenuBarLocalizer.shared.apply(language: newLanguage)
+        }
     }
 
     private func colorRow(title: String, hex: Binding<String>) -> some View {
@@ -980,7 +984,7 @@ private struct MarkdownEditorCommands: Commands {
     private var themePresetID = AppSettings.defaultThemePresetID
 
     var body: some Commands {
-        CommandMenu("Markdown") {
+        CommandMenu(AppText.text(.menuMarkdown, language: appLanguage)) {
             Button(AppText.text(.bold, language: appLanguage)) {
                 actions?.format(.bold)
             }
@@ -1026,36 +1030,36 @@ private struct MarkdownEditorCommands: Commands {
 
             Divider()
 
-            Button(appLanguage == AppLanguage.english ? "Gemini AI Assistant…" : "Gemini AI 助手…") {
+            Button(AppText.text(.menuGeminiAssistant, language: appLanguage)) {
                 actions?.showGeminiAssistant()
             }
             .keyboardShortcut("g", modifiers: [.command, .shift])
             .disabled(actions == nil)
 
-            Button(appLanguage == AppLanguage.english ? "Command Palette…" : "命令面板…") {
+            Button(AppText.text(.menuCommandPalette, language: appLanguage)) {
                 actions?.showCommandPalette()
             }
             .keyboardShortcut("p", modifiers: [.command, .shift])
             .disabled(actions == nil)
 
-            Button(appLanguage == AppLanguage.english ? "Quick Open…" : "快速跳转文件…") {
+            Button(AppText.text(.menuQuickOpen, language: appLanguage)) {
                 actions?.showQuickOpen()
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
             .disabled(actions == nil)
 
-            Button(appLanguage == AppLanguage.english ? "Visual Table Editor…" : "可视化表格编辑…") {
+            Button(AppText.text(.menuVisualTableEditor, language: appLanguage)) {
                 actions?.showTableEditor()
             }
             .keyboardShortcut("m", modifiers: [.command, .option])
             .disabled(actions == nil)
 
-            Button(appLanguage == AppLanguage.english ? "Format Table" : "格式化当前表格") {
+            Button(AppText.text(.menuFormatTable, language: appLanguage)) {
                 actions?.formatTable()
             }
             .disabled(actions == nil)
 
-            Button("Front Matter…") {
+            Button(AppText.text(.menuFrontMatter, language: appLanguage)) {
                 actions?.showFrontMatter()
             }
             .keyboardShortcut(",", modifiers: [.command, .shift])
@@ -1063,7 +1067,7 @@ private struct MarkdownEditorCommands: Commands {
 
             Divider()
 
-            Menu(appLanguage == AppLanguage.english ? "Theme Preset" : "主题预设") {
+            Menu(AppText.text(.menuThemePreset, language: appLanguage)) {
                 ForEach(AppThemePreset.allCases) { preset in
                     Button {
                         AppThemePreset.apply(preset)
@@ -1076,10 +1080,32 @@ private struct MarkdownEditorCommands: Commands {
                     }
                 }
             }
+
+            Menu(AppText.text(.menuLanguage, language: appLanguage)) {
+                Button {
+                    setLanguage(AppLanguage.chinese)
+                } label: {
+                    if appLanguage == AppLanguage.chinese {
+                        Label(AppText.text(.chinese, language: appLanguage), systemImage: "checkmark")
+                    } else {
+                        Text(AppText.text(.chinese, language: appLanguage))
+                    }
+                }
+
+                Button {
+                    setLanguage(AppLanguage.english)
+                } label: {
+                    if appLanguage == AppLanguage.english {
+                        Label(AppText.text(.english, language: appLanguage), systemImage: "checkmark")
+                    } else {
+                        Text(AppText.text(.english, language: appLanguage))
+                    }
+                }
+            }
         }
 
         CommandGroup(after: .newItem) {
-            Button(appLanguage == AppLanguage.english ? "Import TXT to Markdown…" : "从 TXT 转换并打开…") {
+            Button(AppText.text(.menuImportTxt, language: appLanguage)) {
                 if let actions {
                     actions.importTxt()
                 } else {
@@ -1090,19 +1116,19 @@ private struct MarkdownEditorCommands: Commands {
         }
 
         CommandGroup(after: .importExport) {
-            Button(appLanguage == AppLanguage.english ? "Export HTML…" : "导出 HTML…") {
+            Button(AppText.text(.menuExportHTML, language: appLanguage)) {
                 actions?.exportHTML()
             }
             .keyboardShortcut("e", modifiers: [.command, .option])
             .disabled(actions == nil)
 
-            Button(appLanguage == AppLanguage.english ? "Export PDF…" : "导出 PDF…") {
+            Button(AppText.text(.menuExportPDF, language: appLanguage)) {
                 actions?.exportPDF()
             }
             .keyboardShortcut("p", modifiers: [.command, .option])
             .disabled(actions == nil)
 
-            Button(appLanguage == AppLanguage.english ? "Copy Rendered HTML" : "复制渲染后的 HTML") {
+            Button(AppText.text(.menuCopyRenderedHTML, language: appLanguage)) {
                 actions?.copyHTML()
             }
             .keyboardShortcut("c", modifiers: [.command, .option])
@@ -1110,12 +1136,18 @@ private struct MarkdownEditorCommands: Commands {
         }
 
         CommandGroup(replacing: .printItem) {
-            Button(appLanguage == AppLanguage.english ? "Print…" : "打印…") {
+            Button(AppText.text(.menuPrint, language: appLanguage)) {
                 actions?.printDocument()
             }
             .keyboardShortcut("p", modifiers: .command)
             .disabled(actions == nil)
         }
+    }
+
+    private func setLanguage(_ language: String) {
+        appLanguage = language
+        AppLanguage.syncSystemPreference(language)
+        MenuBarLocalizer.shared.apply(language: language)
     }
 }
 
@@ -1123,6 +1155,8 @@ private struct MarkdownEditorCommands: Commands {
 struct markdown_mdApp: App {
     init() {
         AppSettings.registerDefaults()
+        AppLanguage.syncSystemPreference(AppSettings.currentLanguage)
+        MenuBarLocalizer.shared.install()
     }
 
     var body: some Scene {

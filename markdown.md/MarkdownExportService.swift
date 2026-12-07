@@ -26,10 +26,11 @@ enum MarkdownExportService {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.html]
         panel.canCreateDirectories = true
-        panel.nameFieldStringValue = suggestedURL?
-            .deletingPathExtension()
-            .lastPathComponent
-            .appending(".html") ?? "Document.html"
+        panel.nameFieldStringValue = suggestedExportFilename(
+            suggestedURL: suggestedURL,
+            markdown: markdown,
+            fileExtension: "html"
+        )
 
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
@@ -58,10 +59,11 @@ enum MarkdownExportService {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.pdf]
         panel.canCreateDirectories = true
-        panel.nameFieldStringValue = suggestedURL?
-            .deletingPathExtension()
-            .lastPathComponent
-            .appending(".pdf") ?? "Document.pdf"
+        panel.nameFieldStringValue = suggestedExportFilename(
+            suggestedURL: suggestedURL,
+            markdown: markdown,
+            fileExtension: "pdf"
+        )
 
         panel.begin { response in
             guard response == .OK, let destinationURL = panel.url else { return }
@@ -117,6 +119,26 @@ enum MarkdownExportService {
         alert.messageText = title
         alert.informativeText = message
         alert.runModal()
+    }
+
+    static func suggestedExportFilename(
+        suggestedURL: URL?,
+        markdown: String,
+        fileExtension: String
+    ) -> String {
+        if let suggestedURL {
+            let stem = suggestedURL.deletingPathExtension().lastPathComponent
+            if !stem.isEmpty {
+                return "\(stem).\(fileExtension)"
+            }
+        }
+        if let headingFilename = MarkdownFilenameUtilities.suggestedFilename(
+            from: markdown,
+            fileExtension: fileExtension
+        ) {
+            return headingFilename
+        }
+        return "Document.\(fileExtension)"
     }
 
     private static func localized(_ english: String, _ chinese: String) -> String {

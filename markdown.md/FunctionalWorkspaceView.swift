@@ -2191,7 +2191,11 @@ final class WorkspaceFileController: ObservableObject {
     @discardableResult
     func registerUntitledDraftIfNeeded(currentText: String, in directoryURL: URL) -> Bool {
         guard activeURL == nil, openedFileURL == nil else { return false }
-        let newURL = uniqueNewDocumentURL(in: directoryURL.standardizedFileURL)
+        let preferredStem = MarkdownFilenameUtilities.suggestedFilenameStem(from: currentText)
+        let newURL = uniqueNewDocumentURL(
+            in: directoryURL.standardizedFileURL,
+            preferredStem: preferredStem
+        )
         activeURL = newURL
         draftTexts[newURL] = currentText
         savedTexts.removeValue(forKey: newURL)
@@ -2466,15 +2470,22 @@ final class WorkspaceFileController: ObservableObject {
         }
     }
 
-    private func uniqueNewDocumentURL(in directoryURL: URL) -> URL {
+    private func uniqueNewDocumentURL(in directoryURL: URL, preferredStem: String? = nil) -> URL {
+        let baseStem: String
+        if let preferredStem, !preferredStem.isEmpty {
+            baseStem = preferredStem
+        } else {
+            baseStem = "Untitled"
+        }
+
         for index in 1...999 {
-            let filename = index == 1 ? "Untitled.md" : "Untitled \(index).md"
+            let filename = index == 1 ? "\(baseStem).md" : "\(baseStem) \(index).md"
             let candidate = directoryURL.appendingPathComponent(filename).standardizedFileURL
             if !FileManager.default.fileExists(atPath: candidate.path), !unsavedNewURLs.contains(candidate) {
                 return candidate
             }
         }
-        return directoryURL.appendingPathComponent("Untitled-\(Int(Date().timeIntervalSince1970)).md")
+        return directoryURL.appendingPathComponent("\(baseStem)-\(Int(Date().timeIntervalSince1970)).md")
             .standardizedFileURL
     }
 

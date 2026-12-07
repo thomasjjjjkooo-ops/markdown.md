@@ -3,6 +3,18 @@ import Foundation
 enum AppLanguage {
     static let chinese = "zh-Hans"
     static let english = "en"
+
+    static func syncSystemPreference(_ language: String) {
+        // Avoid mutating persistent AppleLanguages during unit/UI test runs.
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            return
+        }
+        let normalized = language == english ? english : chinese
+        let current = UserDefaults.standard.stringArray(forKey: "AppleLanguages") ?? []
+        if current.first != normalized {
+            UserDefaults.standard.set([normalized], forKey: "AppleLanguages")
+        }
+    }
 }
 
 enum AppTextKey {
@@ -79,6 +91,20 @@ enum AppTextKey {
     case confirm
     case cancel
     case deleteDocumentQuestion
+    case menuMarkdown
+    case menuGeminiAssistant
+    case menuCommandPalette
+    case menuQuickOpen
+    case menuVisualTableEditor
+    case menuFormatTable
+    case menuFrontMatter
+    case menuThemePreset
+    case menuLanguage
+    case menuImportTxt
+    case menuExportHTML
+    case menuExportPDF
+    case menuCopyRenderedHTML
+    case menuPrint
 }
 
 enum AppText {
@@ -222,6 +248,20 @@ enum AppText {
         case .confirm: return "确定"
         case .cancel: return "取消"
         case .deleteDocumentQuestion: return "删除文档？"
+        case .menuMarkdown: return "Markdown"
+        case .menuGeminiAssistant: return "Gemini AI 助手…"
+        case .menuCommandPalette: return "命令面板…"
+        case .menuQuickOpen: return "快速跳转文件…"
+        case .menuVisualTableEditor: return "可视化表格编辑…"
+        case .menuFormatTable: return "格式化当前表格"
+        case .menuFrontMatter: return "Front Matter…"
+        case .menuThemePreset: return "主题预设"
+        case .menuLanguage: return "语言"
+        case .menuImportTxt: return "从 TXT 转换并打开…"
+        case .menuExportHTML: return "导出 HTML…"
+        case .menuExportPDF: return "导出 PDF…"
+        case .menuCopyRenderedHTML: return "复制渲染后的 HTML"
+        case .menuPrint: return "打印…"
         }
     }
 
@@ -300,6 +340,20 @@ enum AppText {
         case .confirm: return "OK"
         case .cancel: return "Cancel"
         case .deleteDocumentQuestion: return "Delete document?"
+        case .menuMarkdown: return "Markdown"
+        case .menuGeminiAssistant: return "Gemini AI Assistant…"
+        case .menuCommandPalette: return "Command Palette…"
+        case .menuQuickOpen: return "Quick Open…"
+        case .menuVisualTableEditor: return "Visual Table Editor…"
+        case .menuFormatTable: return "Format Table"
+        case .menuFrontMatter: return "Front Matter…"
+        case .menuThemePreset: return "Theme Preset"
+        case .menuLanguage: return "Language"
+        case .menuImportTxt: return "Import TXT to Markdown…"
+        case .menuExportHTML: return "Export HTML…"
+        case .menuExportPDF: return "Export PDF…"
+        case .menuCopyRenderedHTML: return "Copy Rendered HTML"
+        case .menuPrint: return "Print…"
         }
     }
 }
